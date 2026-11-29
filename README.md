@@ -1,46 +1,63 @@
-# 🌍 TravelRAG — Intelligent Travel Planning Assistant
+# TravelRAG: a brochure-grounded travel assistant
 
-TravelRAG is a smart and intuitive mobile application that helps users plan their travel experiences more efficiently. The app leverages powerful AI models deployed on Azure to provide brochure-grounded, conversational recommendations through a clean and responsive Flutter frontend.
+A cross-platform Flutter chat app that answers travel questions **only from a set of real travel brochures**, using retrieval-augmented generation on Azure.
 
-## ✨ Key Features
+## Problem
+A general chatbot will happily invent hotel names, prices and itineraries. A travel company wants an assistant that answers from *its own* brochures, and says so when the brochures don't cover the question.
 
-- 🧳 **Conversational Travel Planning**: Chat with an AI assistant that recommends travel destinations and information based on real brochures.
-- 📄 **Contextual Answers from Real Data**: Retrieves and uses content from actual PDF brochures.
-- 🔐 **Simple, Private Interaction**: No login or account creation required — just ask and plan.
-- ⚙️ **Modern State Management with Riverpod**: Manages app state using `flutter_riverpod` for scalability and testability.
-- 📱 **Cross-Platform**: Built using Flutter, the app runs smoothly on both Android and iOS devices.
+## How it works
 
-## 🧠 Use of Azure AI
+```
+Flutter app (Riverpod)  ──POST /chat (full chat history)──▶  Flask API
+                                                              │
+                                                              ▼
+                                         Azure OpenAI gpt-4o  +  "On Your Data"
+                                                              │  vector query
+                                                              ▼
+                                         Azure AI Search index (7 PDF brochures,
+                                         text-embedding-ada-002 embeddings)
+```
 
-This application integrates Microsoft’s **Azure AI Studio** to power an intelligent, retrieval-augmented chat experience. It uses:
+1. **Indexing:** the 7 sample brochures from Microsoft's AI Studio set are chunked, embedded with `text-embedding-ada-002` and stored in an Azure AI Search vector index.
+2. **Retrieval and generation:** the Flask `/chat` endpoint forwards the conversation to `gpt-4o` with an `azure_search` data source (`query_type: vector`), so each answer is grounded in the retrieved chunks.
+3. **Conversation memory:** the app sends the whole chat history on each turn, so follow-up questions ("what about cheaper options there?") keep their context. The single-message request format still works.
 
-- **`text-embedding-ada-002`**: Converts PDF travel brochure content into vector embeddings for semantic search.
-- **`gpt-4o`**: Generates context-aware responses to user queries based on retrieved content.
+## Tech stack
+| Layer | Technology |
+|---|---|
+| Mobile/web client | Flutter, Dart, `flutter_riverpod` |
+| API | Python, Flask (CORS enabled) |
+| Retrieval | Azure AI Search (vector query) |
+| Models | Azure OpenAI `gpt-4o`, `text-embedding-ada-002` |
 
-The Flask backend performs:
+## Setup
 
-1. Retrieval of relevant chunks based on user input  
-2. Contextual response generation with `gpt-4o`  
+**Back end**
+```bash
+cd travel-rag-backend
+pip install -r requirements.txt
+cp .env.example .env   # endpoint, open_ai_key, search_url, search_key, index_name
+python travel_rag_backend.py
+```
 
-This allows the app to deliver accurate, real-time answers grounded in brochure-based travel data.
+**App**
+```bash
+flutter pub get
+flutter run            # set the API base URL in lib/backend_services/api_service.dart
+```
 
-> 📚 Brochure Dataset:  
-> The indexed travel data comes from Microsoft's sample brochure set, available [here](https://github.com/MicrosoftLearning/mslearn-ai-studio/raw/main/data/brochures.zip).
+You'll need an Azure OpenAI resource with `gpt-4o` and `text-embedding-ada-002` deployments, plus an Azure AI Search index built from the [brochure set](https://github.com/MicrosoftLearning/mslearn-ai-studio/raw/main/data/brochures.zip).
 
-## 🧱 Tech Stack
+## Project layout
+```
+lib/
+  backend_services/api_service.dart   # HTTP client
+  provider/chat_provider.dart         # Riverpod state, sends full history
+  pages/chat_page.dart, components/   # UI
+travel-rag-backend/
+  travel_rag_backend.py               # Flask /chat → Azure OpenAI + AI Search
+```
 
-| Layer      | Technology                                                |
-|------------|-----------------------------------------------------------|
-| Frontend   | Flutter, Dart                                             |
-| State Mgmt | Riverpod (`flutter_riverpod`)                             |
-| Backend    | Python, Flask                                             |
-| AI Models  | Azure AI Studio (text-embedding-ada-002, gpt-4o)          |
-| Data       | PDF Brochures                                             |
-| Tools      | VS Code, Postman, PyCharm,                |
-
-## 🚫 Notes
-
-- Sensitive keys and endpoints have been removed from the `.env` file and are **not** tracked by Git.
----
-
-Built using Flutter, Flask, Azure AI, and Riverpod.
+## Limitations and next steps
+- No automated evaluation yet. Next: a small question set with expected brochure sources to measure grounding and refusal rate.
+- Secrets are read from `.env`, which is not committed.
